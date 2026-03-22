@@ -1,0 +1,7 @@
+## Interface: 11200
+## Title: FishOCR
+## Notes: Displays fishing miss/escape messages in a fixed, OCR-friendly frame
+## Version: 1.0
+## SavedVariables: FishOCRDB
+
+FishOCR.lua
