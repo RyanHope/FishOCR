@@ -3,24 +3,28 @@
 -- Position is configurable as a fraction of screen width/height (0.0 to 1.0).
 -- Vanilla 1.12 compatible (Turtle WoW)
 
--- Defaults: centered horizontally, 70% down the screen
-FishOCRDB = FishOCRDB or {
-    xFrac = 0.5,
-    yFrac = 0.7,
-    width = 120,
-    height = 30,
-}
+local DEFAULTS = { xFrac = 0.5, yFrac = 0.7, width = 240, height = 30 }
+
+FishOCRDB = FishOCRDB or {}
+for k, v in pairs(DEFAULTS) do
+    if FishOCRDB[k] == nil then FishOCRDB[k] = v end
+end
 
 local FADE_DURATION = 3.0  -- seconds before the frame fades out
 
 -- Maps phrase patterns to OCR tokens (case-insensitive match)
 local FISH_PATTERNS = {
-    { pattern = "no fish are hooked",          token = "MISS"   },
+    { pattern = "no fish are hooked",           token = "MISS"   },
     { pattern = "your fish got away",           token = "ESCAPE" },
     { pattern = "must have a fishing pole",     token = "NOPOLE" },
-    { pattern = "you receive loot:",            token = "LOOT"    },
-    { pattern = "you perform fishing",          token = "FISHING" },
-    { pattern = "didn't land in fishable",      token = "LAND"    },
+    { pattern = "no fishing pole equipped",     token = "NOPOLE" },
+    { pattern = "you receive loot",             token = "LOOT"   },
+    { pattern = "you perform fishing",          token = "FISHING"},
+    { pattern = "didn't land in fishable",      token = "LAND"   },
+    -- Fishing Buddy lure feedback (order matters: specific before substrings)
+    { pattern = "lure already applied",         token = "LURE_OLD" },
+    { pattern = "applied lure",                 token = "LURE_NEW" },
+    { pattern = "no lure found in bags",        token = "NOLURE" },
 }
 
 local function getFishingToken(msg)
@@ -28,7 +32,14 @@ local function getFishingToken(msg)
     local lower = string.lower(msg)
     for _, entry in ipairs(FISH_PATTERNS) do
         if string.find(lower, entry.pattern) then
-            return entry.token
+            local token = entry.token
+            if token == "LURE_OLD" then
+                local hasLure, expirationMs = GetWeaponEnchantInfo()
+                if hasLure and expirationMs then
+                    token = string.format("LURE_OLD-%03d", math.floor(expirationMs / 1000))
+                end
+            end
+            return token
         end
     end
     return nil
@@ -135,11 +146,13 @@ end
 local function hookChatFrame(cf)
     local orig = cf.AddMessage
     cf.AddMessage = function(self, msg, r, g, b, id)
-        if debugMode and msg and not string.find(msg, "FishOCR") then
-            orig(DEFAULT_CHAT_FRAME, "|cffff9900FishOCR CHAT|r " .. tostring(msg))
+        if msg and not string.find(msg, "FishOCR") then
+            if debugMode then
+                orig(DEFAULT_CHAT_FRAME, "|cffff9900FishOCR CHAT|r " .. tostring(msg))
+            end
+            local token = getFishingToken(msg)
+            if token then showMessage(token) end
         end
-        local token = getFishingToken(msg)
-        if token then showMessage(token) end
         return orig(self, msg, r, g, b, id)
     end
 end
@@ -167,10 +180,9 @@ events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function()
     if event == "ADDON_LOADED" and arg1 == "FishOCR" then
         FishOCRDB = FishOCRDB or {}
-        FishOCRDB.xFrac  = FishOCRDB.xFrac  or 0.5
-        FishOCRDB.yFrac  = FishOCRDB.yFrac  or 0.7
-        FishOCRDB.width  = FishOCRDB.width  or 120
-        FishOCRDB.height = FishOCRDB.height or 30
+        for k, v in pairs(DEFAULTS) do
+            if FishOCRDB[k] == nil then FishOCRDB[k] = v end
+        end
         positionFrame()
         return
     end
@@ -214,7 +226,7 @@ SlashCmdList["FOCR"] = function(args)
         calibrating = not calibrating
         if calibrating then
             positionFrame()
-            label:SetText("TEST")
+            label:SetText("LURE_OLD-999")
             frame:SetAlpha(1)
             frame:Show()
             cancelTimer(fadeTimer)
@@ -227,10 +239,7 @@ SlashCmdList["FOCR"] = function(args)
     end
 
     if args == "reset" then
-        FishOCRDB.xFrac  = 0.5
-        FishOCRDB.yFrac  = 0.7
-        FishOCRDB.width  = 120
-        FishOCRDB.height = 30
+        for k, v in pairs(DEFAULTS) do FishOCRDB[k] = v end
         positionFrame()
         showMessage("RESET")
         DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00FishOCR|r reset to defaults")
